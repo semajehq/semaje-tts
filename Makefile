@@ -9,7 +9,7 @@ run:     ## serve on :8012
 	./run.sh
 test:    ## gate tests (needs ffmpeg)
 	$(PY) -m pytest -q
-eval:    ## TTS → STT round-trip intelligibility (this service + semaje-stt running)
+eval:    ## TTS → STT round trip, pass/fail (for exit 1 vs 2 call the module directly; docs/evals.md)
 	$(PY) -u -m semaje_tts.evals.eval_roundtrip --langs $(or $(LANGS),en,sw,fr,ne)
 smoke:   ## end-to-end check of a running service (CI runs this against the image)
 	python3 scripts/smoke.py --url $(or $(TTS_URL),http://127.0.0.1:8012)   # token read from TTS_API_TOKEN env
