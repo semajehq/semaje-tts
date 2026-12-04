@@ -7,7 +7,6 @@ on:
 
 permissions:
   contents: read
-  packages: write
 
 jobs:
   test:
@@ -22,42 +21,97 @@ jobs:
       - run: pip install -r requirements.txt -r requirements-dev.txt
       - name: Gate tests (fake synthesizer)
         run: python -m pytest -q
+      - name: Tag matches the code version
+        if: startsWith(github.ref, 'refs/tags/v')
+        run: |
+          code="v$(python -c 'from semaje_tts import __version__; print(__version__)')"
+          [ "$code" = "${GITHUB_REF_NAME}" ] || { echo "tag ${GITHUB_REF_NAME} != code version $code"; exit 1; }
 
-  image:
+  # Build the image natively on each architecture, run it, and make it speak.
+  smoke:
     needs: test
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { runner: ubuntu-24.04, arch: amd64, variant: piper }
+          - { runner: ubuntu-24.04-arm, arch: arm64, variant: piper }
+          - { runner: ubuntu-24.04, arch: amd64, variant: mms }
+    runs-on: ${{ matrix.runner }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: docker/setup-buildx-action@v3
+      - name: Build
+        run: |
+          docker buildx build --load -t semaje-tts:ci \
+            --build-arg MMS=${{ matrix.variant == 'mms' && '1' || '0' }} \
+            --build-arg VERSION=ci-${{ github.sha }} .
+          docker image inspect semaje-tts:ci --format '{{json .Config.Labels}}'
+          test "$(docker image inspect semaje-tts:ci --format '{{.Config.User}}')" = "semaje"
+      - name: Run
+        run: |
+          docker run -d --name tts -p 8012:8012 \
+            -e TTS_API_TOKEN=smoke-token \
+            -e TTS_ALLOW_NONCOMMERCIAL=${{ matrix.variant == 'mms' && 'true' || 'false' }} \
+            semaje-tts:ci
+      - name: Smoke (synthesize and validate audio)
+        run: |
+          TTS_API_TOKEN=smoke-token python3 scripts/smoke.py --url http://127.0.0.1:8012 --wait 120 \
+            ${{ matrix.variant == 'mms' && '--expect-mms --allow-noncommercial' || '' }}
+      - name: Graceful stop
+        run: |
+          start=$(date +%s); docker stop -t 15 tts; end=$(date +%s)
+          code=$(docker inspect tts --format '{{.State.ExitCode}}')
+          echo "stopped in $((end-start)) s, exit code $code"
+          [ $((end-start)) -lt 15 ] || { echo "SIGTERM was not honoured"; exit 1; }
+      - name: Container logs
+        if: always()
+        run: docker logs tts 2>&1 | tail -n 200 || true
+
+  publish:
+    if: github.event_name == 'push'
+    needs: smoke
     runs-on: ubuntu-24.04
+    permissions:
+      contents: read
+      packages: write
+    strategy:
+      matrix:
+        variant: [piper, mms]
     steps:
       - uses: actions/checkout@v4
       - uses: docker/setup-qemu-action@v3
       - uses: docker/setup-buildx-action@v3
-      - name: Build and smoke-test the image
-        run: |
-          docker buildx build --load --platform linux/amd64 -t semaje-tts:ci .
-          docker run --rm --entrypoint python semaje-tts:ci -c "from semaje_tts.catalog import piper_voices; assert len(piper_voices()) > 150; print('catalog ok')"
       - uses: docker/login-action@v3
-        if: github.event_name == 'push'
         with:
           registry: ghcr.io
           username: ${{ github.actor }}
           password: ${{ secrets.GITHUB_TOKEN }}
       - id: meta
-        if: github.event_name == 'push'
         uses: docker/metadata-action@v5
         with:
           images: ghcr.io/${{ github.repository }}
+          flavor: |
+            latest=${{ matrix.variant == 'piper' && 'auto' || 'false' }}
+            suffix=${{ matrix.variant == 'mms' && '-mms' || '' }},onlatest=true
           tags: |
             type=semver,pattern={{version}}
             type=semver,pattern={{major}}.{{minor}}
             type=raw,value=main,enable={{is_default_branch}}
             type=sha
+          labels: |
+            org.opencontainers.image.title=semaje-tts
+            org.opencontainers.image.description=Open-source text-to-speech for semaje (${{ matrix.variant }})
       - name: Publish multi-arch image
-        if: github.event_name == 'push'
         uses: docker/build-push-action@v6
         with:
           context: .
           platforms: linux/amd64,linux/arm64
           push: true
+          build-args: |
+            MMS=${{ matrix.variant == 'mms' && '1' || '0' }}
+            VERSION=${{ steps.meta.outputs.version }}
           tags: ${{ steps.meta.outputs.tags }}
           labels: ${{ steps.meta.outputs.labels }}
-          cache-from: type=gha
-          cache-to: type=gha,mode=max
+          cache-from: type=gha,scope=${{ matrix.variant }}
+          cache-to: type=gha,mode=max,scope=${{ matrix.variant }}

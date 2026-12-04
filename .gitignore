@@ -5,3 +5,16 @@ data/
 .pytest_cache/
 
 work/
+
+# Voices, checkpoints, and audio are downloaded at runtime or produced by training; never commit them.
+*.onnx
+*.onnx.json
+*.pt
+*.pth
+*.ckpt
+*.safetensors
+*.bin
+*.parquet
+*.wav
+*.mp3
+voices/
