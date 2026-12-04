@@ -2,6 +2,8 @@
 [project]
 name = "semaje-tts"
 version = "1.1.0"
+license = "GPL-3.0-or-later"
+license-files = ["LICENSE"]
 requires-python = ">=3.10,<3.13"
 
 [tool.pytest.ini_options]

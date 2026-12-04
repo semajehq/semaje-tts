@@ -151,3 +151,7 @@ the error `code`; rejected tokens log `http.unauthorized` (path and requestId on
 | 504 `timeout` | text too long for the hardware; lower `TTS_MAX_CHARS` or raise `TTS_SYNTH_TIMEOUT_SEC` (stay under 300) |
 | 503 `encoder_unavailable` | ffmpeg missing in a native install; `apt install ffmpeg` or request `format=wav` |
 | 401 from the platform | `TTS_API_TOKEN` differs between the `api` and `tts` services |
+
+## License
+
+semaje-tts is licensed under **GPL-3.0-or-later** (see `LICENSE`), because it runs piper-tts (GPL-3.0) in the same process. Each voice keeps its own dataset license; see `docs/licensing.md`.
