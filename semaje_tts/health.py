@@ -52,19 +52,19 @@ def ffmpeg_ok() -> bool:
     return shutil.which(config.FFMPEG_BIN) is not None
 
 
-def cached_mms_models(cache_dir: Path) -> int:
-    """MMS-TTS models already in the Hugging Face cache (usable without a download)."""
+def cached_mms_models(cache_dir: Path) -> set[str]:
+    """MMS-TTS model codes (e.g. "kik") fully present in the cache, usable without a download."""
+    found = set()
     if not cache_dir.is_dir():
-        return 0
-    count = 0
+        return found
     for model in cache_dir.glob("models--facebook--mms-tts-*"):
         try:  # offline loads resolve refs/main -> snapshots/<sha>, so only that snapshot counts
             revision = (model / "refs" / "main").read_text(encoding="utf-8").strip()
-        except OSError:
+        except (OSError, UnicodeDecodeError):
             continue
         if revision and "/" not in revision and _complete_snapshot(model / "snapshots" / revision):
-            count += 1
-    return count
+            found.add(model.name[len("models--facebook--mms-tts-"):])
+    return found
 
 
 def _complete_snapshot(snap: Path) -> bool:

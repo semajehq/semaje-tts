@@ -115,6 +115,18 @@ def test_health_counts_cached_mms_models(client, monkeypatch, tmp_path):
     monkeypatch.setattr(health, "mms_runtime", lambda: True)
     body = client.get("/health").json()
     assert body["ready"] is True and body["servableVoices"] == 1
+    rows = client.get("/voices", params={"language": "kik"}).json()["voices"]
+    assert next(v for v in rows if v["id"] == "mms:kik")["installed"] is True
+    bad = tmp_path / "mms" / "models--facebook--mms-tts-xyz" / "refs"
+    bad.mkdir(parents=True)
+    (bad / "main").write_bytes(b"\xff\xfe")  # corrupt ref: skipped, not a 500
+    assert client.get("/voices", params={"language": "kik"}).status_code == 200
+    monkeypatch.setattr(health, "mms_runtime", lambda: False)  # base image reusing an MMS volume
+    rows = client.get("/voices", params={"language": "kik"}).json()["voices"]
+    assert all(not v["installed"] for v in rows if v["engine"] == "mms")
+    monkeypatch.setattr(health, "mms_runtime", lambda: True)
+    yor = client.get("/voices", params={"language": "yo"}).json()["voices"]
+    assert next(v for v in yor if v["id"] == "mms:yor")["installed"] is False  # not cached, would download
 
 
 def test_health_reports_missing_mms_runtime(client, monkeypatch):
@@ -453,6 +465,10 @@ def test_rejections_are_logged_and_tokens_never_are(client, logs, monkeypatch):
                 headers={"Authorization": "Bearer sup3r-secret", "x-request-id": "r-2"})
     row = next(r for r in logs if r["msg"] == "synthesize.rejected")
     assert (row["requestId"], row["code"], row["status"]) == ("r-2", "no_voice", 404)
+    client.post("/synthesize", json={"text": "hi", "language": "en"},
+                headers={"Authorization": "Bearer wrong-secret", "x-request-id": "r-3"})
+    denied = next(r for r in logs if r["msg"] == "http.unauthorized")
+    assert denied["requestId"] == "r-3" and "wrong-secret" not in json.dumps(logs)
     assert "sup3r-secret" not in json.dumps(logs)
 
 

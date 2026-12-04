@@ -122,4 +122,43 @@ Platform client read: `semaje/services/speech/tts-client.ts`. Compose read:
 
 ## Status after fixes
 
-Pending: filled in by the final commit on this branch.
+Commits on `feat/launch-readiness`: `66e22fa` (licensing, contract,
+security, robustness, health, logs), `96b1190` (CI smoke, -mms image,
+version discipline), `c22e99b` (eval gate), then this docs commit. Gate tests:
+52 on `main`, 203 now (`make test`, about 1.5 s).
+
+| area | status | how it is closed |
+|---|---|---|
+| 1. Contract | PASS | contract.md matches code and tts-client.ts; every error is `{error, code, requestId}` (`tests/test_api.py::assert_contract_error`), all five formats checked by magic bytes, 422/404/405/413 shapes, `/voices` field set pinned |
+| 2. Release | PASS except 2.3, 2.7 | tag must equal `semaje_tts.__version__` (CI), pyproject/CHANGELOG kept in step by `tests/test_release.py`, OCI labels in Dockerfile and metadata-action, `-mms` variant published |
+| 3. Image smoke | PASS | `scripts/smoke.py` in CI on amd64 and native arm64 (real `en_GB-cori-high` speech: 3.4 s, RMS 0.18, mp3 frames, 401, 403 for the restricted voice, SIGTERM stop in 1 s); MMS variant synthesizes `mms:eng`; no weights in git (gate test) |
+| 4. Security | PASS | `hmac.compare_digest`; body cap 413 (declared and streamed); voice ids looked up, never pathed (traversal tests); custom bundles schema-checked; uid 10001; no exception text or paths in responses; sanitized request ids; unauthenticated `/health` shows only the verdict when a token is set |
+| 5. Licensing | PASS | `semaje_tts/licenses.py`: 25 non-commercial Piper voices opt-in; [licensing.md](licensing.md) quotes the Lessac, lanfrica, WaxalNLP, and LibriTTS-R sources |
+| 6. Robustness | PASS with residual | 504 `timeout`, slot held until the worker ends, queue 30 s + synth 240 s under the client's 300 s; unpronounceable text 400; load failures 503; graceful shutdown; readiness counts only license-allowed voices. Residual: a synthesis that never returns keeps its slot until restart |
+| 7. Observability | PASS | `synthesize`, `synthesize.rejected`, `unhandled`, `http` log lines with `requestId`, voice, engine, timing |
+| 8. Platform fit | PASS except 8.4 | compose env honoured; arm64 smoke-tested; `/health.platform.arch` and `engines` |
+| 9. Evals | PASS | `verdict()` gate with exit codes 0/1/2 and JSON report; [evals.md](evals.md) |
+| 10. Docs | PASS | README operator guide (images, sizing, every env var, adding voices, observability, troubleshooting); `tests/test_docs.py` fails if an env var the code reads is undocumented |
+
+### Remaining, and why
+
+* **2.3 LICENSE file**: a legal decision for Mark (recommendation:
+  GPL-3.0-or-later, since the image links piper-tts in process).
+* **2.7 GHCR visibility**: GitHub UI only (operator action).
+* **8.4 compose pin**: the semaje repo pins `1.0.0`; bump
+  `SEMAJE_TTS_VERSION` default after tagging `v1.1.0` (other repo, out of scope here).
+* **Publish rebuilds after smoke**: the publish job rebuilds multi-arch with
+  QEMU instead of promoting the smoked digests, so the published arm64 `-mms`
+  image is never run in CI. Fix: per-arch native builds pushed by digest,
+  smoke those, merge manifests.
+* **Stuck synthesis thread**: needs a killable worker process; Piper calls are
+  bounded by `TTS_MAX_CHARS` in practice.
+* **Round-trip eval is not in CI**: it needs a running semaje-stt with models;
+  run it before tagging and nightly against staging (docs/evals.md).
+* **Platform client type** (`semaje/services/speech/tts-client.ts`,
+  `SynthesizeInput`) has no `speaker?: number`, so typed platform code cannot
+  pick a speaker of a multi-speaker voice (for example the WAXAL voices). The
+  body is forwarded as is, so adding the field is a one-line change in the
+  semaje repo (out of scope here).
+* **Hardware sizing** in the README is a starting estimate, not measured on a
+  VPS.

@@ -115,7 +115,7 @@ def servable_installed(installed: set[str]) -> int:
         {v.id for v in catalog.custom_voices() if v.noncommercial}
     count = len(installed - blocked)
     if config.ALLOW_NONCOMMERCIAL and health_mod.mms_runtime():
-        count += health_mod.cached_mms_models(config.VOICE_DIR / "mms")
+        count += len(health_mod.cached_mms_models(config.VOICE_DIR / "mms"))
     return count
 
 
@@ -185,6 +185,8 @@ async def request_context(request: Request, call_next):
     request.state.request_id = request_id
     if config.API_TOKEN and request.url.path not in PUBLIC_PATHS:
         if not token_ok(request.headers.get("authorization", ""), config.API_TOKEN):
+            _log(logging.WARNING, "http.unauthorized", requestId=request_id, method=request.method,
+                 path=request.url.path)
             return JSONResponse({"error": "Missing or wrong bearer token (TTS_API_TOKEN).", "code": "unauthorized",
                                  "requestId": request_id},
                                 status_code=401, headers={"x-request-id": request_id, "www-authenticate": "Bearer"})
@@ -278,11 +280,13 @@ def voices(request: Request, language: str = ""):
     except UnknownLanguage as exc:
         return _error(request, 400, str(exc), exc.code)
     installed = installed_ids()
+    mms_cached = {f"mms:{code}" for code in health_mod.cached_mms_models(config.VOICE_DIR / "mms")} \
+        if config.ALLOW_NONCOMMERCIAL and health_mod.mms_runtime() else set()
     rows = []
     for v in catalog.all_voices():
         if lang and v.language != lang.code:
             continue
-        rows.append({**v.to_dict(), "installed": v.id in installed or v.engine == "mms"})
+        rows.append({**v.to_dict(), "installed": v.id in installed or v.id in mms_cached})
     covered = sorted({r["language"] for r in rows})
     return {"count": len(rows), "languages": len(covered), "allowNoncommercial": config.ALLOW_NONCOMMERCIAL,
             "voices": rows}

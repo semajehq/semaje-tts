@@ -173,3 +173,14 @@ def test_custom_meta_problem_accepts_the_contract_example():
     example = {"language": "kik_Latn", "name": "Mumbi", "license": "CC-BY-4.0", "commercialUse": "yes",
                "speakers": ["Female 2", "Male 1"], "defaultSpeaker": 0, "attribution": "..."}
     assert catalog.custom_meta_problem(example) is None
+
+
+def test_every_noncommercial_voice_says_why():
+    voices = list(catalog.piper_voices()) + [v for v in catalog.all_voices(allow_noncommercial=True) if v.engine == "mms"][:5]
+    assert all(v.license.get("commercialUseReason") for v in voices if v.noncommercial)
+
+
+def test_custom_noncommercial_voice_has_a_reason(tmp_path):
+    _bundle(tmp_path, "nc", {"language": "kik", "commercialUse": "no", "license": "CC-BY-NC-4.0"})
+    (voice,) = catalog.custom_voices(tmp_path)
+    assert voice.noncommercial and "CC-BY-NC-4.0" in voice.license["commercialUseReason"]

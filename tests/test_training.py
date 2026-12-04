@@ -5,7 +5,9 @@ from pathlib import Path
 from training.export import pick_checkpoint, semaje_metadata
 from training.text import normalize, reject_reason, symbols, unknown_symbols
 from training.train import command
-from training.waxal import alignment_reason
+import pytest
+
+from training.waxal import PROVIDERS, WAXAL, alignment_reason, build, dataset_license
 
 
 def test_normalize_kikuyu():
@@ -73,3 +75,25 @@ def test_semaje_metadata_records_license_and_attribution():
     assert meta["language"] == "kik" and meta["defaultSpeaker"] == 1 and meta["commercialUse"] == "yes"
     assert "Google WAXAL (Loud and Clear)" in meta["attribution"] and "LibriTTS-R" in meta["attribution"]
     assert meta["name"] == "Kikuyu (WAXAL, 2 speakers)"
+
+
+def test_waxal_dataset_licenses_match_the_dataset_card():
+    """docs/licensing.md: University of Ghana rows are CC-BY-4.0, the rest CC-BY-SA-4.0."""
+    for lang in ("aka", "fat", "twi", "bci", "ewe"):
+        assert dataset_license(lang) == "CC-BY-4.0"
+    for lang in ("kik", "luo", "swa", "lug", "ibo", "hau", "yor", "wol", "ful", "ach", "nyn"):
+        assert dataset_license(lang) == "CC-BY-SA-4.0"
+
+
+def test_every_mapped_language_has_a_real_provider_and_cc_by_family_license():
+    for lang, (provider, license) in WAXAL.items():
+        assert provider and "dataset card" not in provider and license in ("CC-BY-4.0", "CC-BY-SA-4.0")
+        assert PROVIDERS[lang] == provider
+        assert (license == "CC-BY-4.0") == (provider == "University of Ghana")
+
+
+def test_unverified_language_is_refused_before_any_download(tmp_path):
+    with pytest.raises(ValueError, match="verified WAXAL table"):
+        dataset_license("xyz")
+    with pytest.raises(ValueError):
+        build("xyz", tmp_path)

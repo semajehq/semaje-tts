@@ -30,6 +30,7 @@ MMS_LICENSE = {
     "weights": "CC-BY-NC-4.0",
     "url": "https://github.com/facebookresearch/fairseq/tree/main/examples/mms",
     "commercialUse": "no",
+    "commercialUseReason": "Meta MMS-TTS weights are CC-BY-NC-4.0 (non-commercial).",
 }
 
 
@@ -172,7 +173,10 @@ def custom_voices(directory: Path | None = None) -> list[Voice]:
             speakers=max(1, len(names)), speaker_names=list(names),
             default_speaker=meta.get("defaultSpeaker") if names else None,
             license={"dataset": meta.get("license"), "commercialUse": meta.get("commercialUse", "verify"),
-                     "attribution": meta.get("attribution")},
+                     "attribution": meta.get("attribution"),
+                     **({"commercialUseReason": f"Declared non-commercial in {voice_id}.semaje.json "
+                                                f"(license: {meta.get('license') or 'unspecified'})."}
+                        if meta.get("commercialUse") == "no" else {})},
             files=[f"{voice_id}.onnx", f"{voice_id}.onnx.json"],
         ))
     return voices
