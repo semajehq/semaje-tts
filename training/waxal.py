@@ -37,12 +37,37 @@ URL = "https://huggingface.co/datasets/google/WaxalNLP/resolve/main/data/TTS/{la
 CACHE = Path(os.getenv("WAXAL_CACHE", str(Path.home() / ".cache" / "semaje" / "waxal")))
 MIN_CPS, MAX_CPS, MAX_SECONDS, MIN_SECONDS = 4.0, 20.0, 20.0, 1.0
 SAMPLE_RATE = 22050
-# Who recorded each language's WAXAL TTS data (from the dataset card), for attribution.
-PROVIDERS = {"kik": "Loud and Clear", "luo": "Loud and Clear", "swa": "Loud and Clear / Makerere University",
-             "lug": "Loud and Clear / Makerere University", "ibo": "Media Trust", "hau": "Media Trust",
-             "yor": "Media Trust", "wol": "AIMS Senegal", "ful": "Media Trust / AIMS Senegal",
-             "aka": "University of Ghana", "ewe": "University of Ghana", "ach": "Makerere University",
-             "nyn": "Makerere University"}
+# One verified mapping, from the WaxalNLP dataset card's TTS table (docs/licensing.md):
+# language -> (provider for attribution, dataset license). University of Ghana rows are
+# CC-BY-4.0; every other provider is CC-BY-SA-4.0. A language not listed here is refused,
+# so a voice can never ship with a guessed license or a placeholder attribution.
+WAXAL = {
+    "kik": ("Loud and Clear", "CC-BY-SA-4.0"),
+    "luo": ("Loud and Clear", "CC-BY-SA-4.0"),
+    "swa": ("Loud and Clear / Makerere University", "CC-BY-SA-4.0"),
+    "lug": ("Loud and Clear / Makerere University", "CC-BY-SA-4.0"),
+    "ibo": ("Media Trust", "CC-BY-SA-4.0"),
+    "hau": ("Media Trust", "CC-BY-SA-4.0"),
+    "yor": ("Media Trust", "CC-BY-SA-4.0"),
+    "ful": ("Media Trust / AIMS Senegal", "CC-BY-SA-4.0"),
+    "wol": ("AIMS Senegal", "CC-BY-SA-4.0"),
+    "bam": ("AIMS Senegal", "CC-BY-SA-4.0"),
+    "ach": ("Makerere University", "CC-BY-SA-4.0"),
+    "nyn": ("Makerere University", "CC-BY-SA-4.0"),
+    "aka": ("University of Ghana", "CC-BY-4.0"),
+    "fat": ("University of Ghana", "CC-BY-4.0"),
+    "twi": ("University of Ghana", "CC-BY-4.0"),
+    "bci": ("University of Ghana", "CC-BY-4.0"),
+    "ewe": ("University of Ghana", "CC-BY-4.0"),
+}
+PROVIDERS = {lang: provider for lang, (provider, _) in WAXAL.items()}
+
+
+def dataset_license(lang: str) -> str:
+    if lang not in WAXAL:
+        raise ValueError(f"{lang!r} is not in the verified WAXAL table (training/waxal.py WAXAL); "
+                         "add its provider and license from the dataset card first.")
+    return WAXAL[lang][1]
 
 
 def fetch(lang: str, split: str) -> Path:
@@ -95,6 +120,7 @@ def asr_cer(stt_url: str, wav: Path, lang: str, text: str) -> float:
 
 def build(lang: str, out: Path, limit: int = 0, stt_url: str = "", max_cer: float = 0.6,
           splits=("train", "validation")) -> dict:
+    dataset_license(lang)  # refuse unverified languages before downloading anything
     import pyarrow.parquet as pq
 
     wavs = out / "wavs"
@@ -132,8 +158,8 @@ def build(lang: str, out: Path, limit: int = 0, stt_url: str = "", max_cer: floa
     report = {
         "lang": lang, "kept": len(kept), "dropped": dict(dropped), "speakers": speakers,
         "perSpeaker": {k: dict(v) for k, v in sorted(per_speaker.items())},
-        "source": "google/WaxalNLP", "provider": PROVIDERS.get(lang, "see dataset card"),
-        "license": "CC-BY-SA-4.0" if lang not in ("aka", "ewe") else "CC-BY-4.0",
+        "source": "google/WaxalNLP", "provider": PROVIDERS[lang],
+        "license": dataset_license(lang),
         "filters": {"charsPerSecond": [MIN_CPS, MAX_CPS], "maxSeconds": MAX_SECONDS,
                     "asrMaxCer": max_cer if stt_url else None},
     }

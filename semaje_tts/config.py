@@ -29,7 +29,17 @@ MAX_CHARS = int(_env("TTS_MAX_CHARS", "5000"))
 CHUNK_CHARS = int(_env("TTS_CHUNK_CHARS", "400"))
 MAX_LOADED_VOICES = int(_env("TTS_MAX_LOADED_VOICES", "4"))
 MAX_CONCURRENCY = int(_env("TTS_MAX_CONCURRENCY", "2"))
-QUEUE_TIMEOUT_SEC = float(_env("TTS_QUEUE_TIMEOUT_SEC", "60"))
+# Queue wait + synthesis must finish inside the platform client's 300 s abort
+# (tts-client.ts), with headroom for encoding and delivery: 30 + 240 = 270.
+QUEUE_TIMEOUT_SEC = float(_env("TTS_QUEUE_TIMEOUT_SEC", "30"))
+# Wall-clock cap on one synthesis. Below the platform client's 5 minute abort so the
+# caller gets a contract error (504 timeout) instead of a dropped connection.
+SYNTH_TIMEOUT_SEC = float(_env("TTS_SYNTH_TIMEOUT_SEC", "240"))
+# Request bodies above this are refused (413) before JSON parsing. Default leaves room for
+# TTS_MAX_CHARS characters written as JSON \uXXXX surrogate pairs (12 bytes each).
+MAX_BODY_BYTES = int(_env("TTS_MAX_BODY_BYTES", str(MAX_CHARS * 12 + 16_384)))
+# Seconds uvicorn waits for in-flight requests on SIGTERM. Docker's default stop timeout is 10 s.
+SHUTDOWN_GRACE_SEC = float(_env("TTS_SHUTDOWN_GRACE_SEC", "8"))
 API_TOKEN = _env("TTS_API_TOKEN", "")
 FFMPEG_BIN = _env("FFMPEG_BIN", "ffmpeg")
 LOG_LEVEL = _env("TTS_LOG_LEVEL", "INFO")

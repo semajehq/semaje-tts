@@ -2,7 +2,7 @@
 # One-time setup for the TTS service. Idempotent.
 #   ./setup.sh                    # Piper only (commercial-safe default)
 #   SEMAJE_MMS=1 ./setup.sh       # + MMS-TTS runtime (non-commercial weights; opt in at runtime)
-#   TTS_PRELOAD="sw_CD-lanfrica-medium en_US-lessac-high" ./setup.sh
+#   TTS_PRELOAD="en_US-libritts_r-medium sw_CD-lanfrica-medium" ./setup.sh   # sw_CD is non-commercial
 set -euo pipefail
 HERE="$(cd "$(dirname "$0")" && pwd)"
 ROOT="$HERE"
@@ -17,7 +17,7 @@ UV="$VENV/bin/uv pip install --python $VENV/bin/python --quiet"
 $UV -r "$HERE/requirements.txt" -r "$HERE/requirements-dev.txt"
 [ "${SEMAJE_MMS:-0}" = "1" ] && $UV -r "$HERE/requirements-mms.txt"
 
-PRELOAD="${TTS_PRELOAD:-en_US-lessac-high sw_CD-lanfrica-medium}"
+PRELOAD="${TTS_PRELOAD:-en_US-libritts_r-medium en_GB-cori-high}"
 echo "==> Pre-downloading Piper voices into $TTS_VOICE_DIR: $PRELOAD"
 cd "$ROOT"
 "$VENV/bin/python" - "$PRELOAD" <<'PY'
