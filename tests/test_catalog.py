@@ -16,13 +16,23 @@ def test_catalog_has_piper_voices_with_license_metadata():
     assert len(voices) >= 150
     for v in voices:
         assert v.license["engine"] == "GPL-3.0-or-later"
-        assert v.license["commercialUse"] == "verify"
+        assert v.license["commercialUse"] in ("verify", "no")  # never "yes": see semaje_tts/licenses.py
         assert v.files and all(f.startswith(v.locale.split("_")[0] + "/") for f in v.files)
 
 
-def test_swahili_gets_a_commercial_piper_voice():
-    v = choose_voice("sw", None, piper(), allow_noncommercial=False)
-    assert v.engine == "piper" and v.language == "swh_Latn"
+def test_swahili_piper_voice_is_noncommercial_and_opt_in():
+    """sw_CD-lanfrica-medium's dataset permits only non-profit use (docs/licensing.md)."""
+    with pytest.raises(LicenseBlocked) as exc:
+        choose_voice("sw", None, piper(), allow_noncommercial=False)
+    assert "Piper voice" in exc.value.message
+    v = choose_voice("sw", None, piper(), allow_noncommercial=True)
+    assert (v.id, v.engine, v.language) == ("sw_CD-lanfrica-medium", "piper", "swh_Latn")
+
+
+def test_language_with_only_noncommercial_piper_voice_is_403_not_404():
+    """Korean's only Piper voice (kss) is CC-BY-NC-SA: a licensing refusal, not a missing voice."""
+    with pytest.raises(LicenseBlocked):
+        choose_voice("ko", None, piper(), allow_noncommercial=False)
 
 
 def test_region_preference():
@@ -72,8 +82,20 @@ def test_explicit_mms_voice_requires_opt_in():
 def test_unknown_voice_and_missing_language():
     with pytest.raises(VoiceError):
         choose_voice(None, "nope-voice-x", piper(), allow_noncommercial=False)
-    with pytest.raises(VoiceError):
+    with pytest.raises(catalog.MissingLanguage) as exc:
         choose_voice(None, None, piper(), allow_noncommercial=False)
+    assert (exc.value.status, exc.value.code) == (400, "invalid_request")
+
+
+@pytest.mark.parametrize("voice_id", [
+    "../../etc/passwd", "custom:../../etc/passwd", "custom:/etc/passwd", "/voices/piper/x.onnx",
+    "mms:", "mms:../../x", "mms:klingon", "piper:en_US-lessac-high", "en_US-lessac-high.onnx",
+])
+def test_voice_ids_outside_the_catalog_are_404(voice_id):
+    """Voice ids are looked up, never turned into paths or model names."""
+    with pytest.raises(VoiceError) as exc:
+        choose_voice(None, voice_id, piper(), allow_noncommercial=True)
+    assert exc.value.status == 404
 
 
 def test_custom_voice_beats_everything(tmp_path, monkeypatch):
@@ -110,3 +132,44 @@ def test_multispeaker_custom_voice_metadata(tmp_path):
     assert choose_voice("kik", None, [voice] + piper(), allow_noncommercial=False).id == "custom:semaje-kik-waxal"
     d = voice.to_dict()
     assert d["speakerNames"] == ["Female 1", "Male 2"] and d["defaultSpeaker"] == 1
+
+
+def _bundle(root, voice_id, meta):
+    for suffix in (".onnx", ".onnx.json"):
+        (root / f"{voice_id}{suffix}").write_bytes(b"x")
+    (root / f"{voice_id}.semaje.json").write_text(meta if isinstance(meta, str) else json.dumps(meta))
+
+
+@pytest.mark.parametrize("meta", [
+    [1, 2],                                                          # not an object
+    {"name": "x"},                                                   # no language
+    {"language": 5},
+    {"language": "kik", "speakers": "Female 1"},                     # not a list
+    {"language": "kik", "speakers": ["A", "B"], "defaultSpeaker": 2},  # out of range
+    {"language": "kik", "speakers": ["A"], "defaultSpeaker": "0"},
+    {"language": "kik", "defaultSpeaker": True},
+    {"language": "kik", "speakers": [], "defaultSpeaker": 0},
+    "[" * 100_000 + "]" * 100_000,                                   # RecursionError in json.loads
+    {"language": "kik", "commercialUse": "sure"},
+    {"language": "kik", "quality": "ultra"},
+    {"language": "kik", "quality": []},
+    {"language": "kik", "license": {"spdx": "MIT"}},
+    {"language": "klingon"},
+])
+def test_invalid_custom_voice_bundles_are_skipped_not_fatal(tmp_path, meta):
+    _bundle(tmp_path, "bad", meta)
+    _bundle(tmp_path, "good", {"language": "kik", "commercialUse": "yes", "license": "CC-BY-SA-4.0"})
+    assert [v.id for v in catalog.custom_voices(tmp_path)] == ["custom:good"]
+
+
+def test_custom_voice_id_must_be_header_and_path_safe(tmp_path):
+    _bundle(tmp_path, "we ird\u00e9", {"language": "kik"})
+    _bundle(tmp_path, ".hidden", {"language": "kik"})
+    _bundle(tmp_path, "newline\n", {"language": "kik"})
+    assert catalog.custom_voices(tmp_path) == []
+
+
+def test_custom_meta_problem_accepts_the_contract_example():
+    example = {"language": "kik_Latn", "name": "Mumbi", "license": "CC-BY-4.0", "commercialUse": "yes",
+               "speakers": ["Female 2", "Male 1"], "defaultSpeaker": 0, "attribution": "..."}
+    assert catalog.custom_meta_problem(example) is None

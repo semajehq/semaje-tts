@@ -16,6 +16,11 @@ FORMATS = {
 }
 
 
+class EncoderUnavailable(RuntimeError):
+    status = 503
+    code = "encoder_unavailable"
+
+
 class FormatError(ValueError):
     status = 400
     code = "invalid_format"
@@ -42,8 +47,13 @@ def encode(samples, sample_rate: int, fmt: str) -> tuple[bytes, str]:
     data = wav_bytes(samples, sample_rate)
     if args is None:
         return data, mime
-    out = subprocess.run(
-        [config.FFMPEG_BIN, "-nostdin", "-hide_banner", "-loglevel", "error", "-f", "wav", "-i", "pipe:0", *args, "pipe:1"],
-        input=data, capture_output=True, check=True, timeout=120,
-    )
+    try:
+        out = subprocess.run(
+            [config.FFMPEG_BIN, "-nostdin", "-hide_banner", "-loglevel", "error", "-f", "wav", "-i", "pipe:0",
+             *args, "pipe:1"],
+            input=data, capture_output=True, check=True, timeout=120,
+        )
+    except FileNotFoundError as exc:
+        raise EncoderUnavailable(f"format={fmt} needs ffmpeg ({config.FFMPEG_BIN}), which is not installed; "
+                                 "use format=wav or install ffmpeg.") from exc
     return out.stdout, mime
