@@ -21,6 +21,22 @@ docker run --gpus all -v $PWD/work:/app/work semaje-tts-train make voice LANG=lu
 
 Or natively: `make train-setup`, then `make voice LANG=kik ACCEL=gpu`.
 
+### On a rented GPU over SSH (one command per step)
+
+From this repo on your laptop, with SSH access to a CUDA box (Docker + NVIDIA runtime, 24 GB+ VRAM,
+about 10 GB disk per language plus ~15 GB for images and STT models):
+
+```bash
+LANGS=swa,kik,luo training/remote.sh start  root@gpu-host 22   # builds, starts semaje-stt, trains in the background
+training/remote.sh status root@gpu-host 22                      # one line per language
+LANGS=swa,kik,luo training/remote.sh eval   root@gpu-host 22    # strict round trip on held-out WAXAL lines
+training/remote.sh fetch  root@gpu-host 22                      # voices + eval-*.json -> ./work/remote/
+training/remote.sh stop   root@gpu-host 22                      # then delete the instance to stop billing
+```
+
+semaje-stt runs on the same box so `voice-data` can drop clips whose speech disagrees with the
+script. Only exported voice bundles and reports come back; datasets and checkpoints stay on the box.
+
 | Step | What happens | Output |
 |---|---|---|
 | `voice-data` | downloads WAXAL `<lang>_tts`, drops misaligned / digit / unknown-symbol rows (and, with `STT_URL`, rows semaje-stt can't match), resamples to 22.05 kHz | `work/<lang>/` + `report.json` (what was dropped and why, per speaker) |
