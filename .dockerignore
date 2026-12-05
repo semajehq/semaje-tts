@@ -1,0 +1,22 @@
+# Only requirements*.txt and semaje_tts/ are copied into the image; keep the context small and weight-free.
+.git
+.github
+.venv
+**/__pycache__
+*.pyc
+data/
+work/
+voices/
+docs/
+tests/
+training/
+**/*.onnx
+**/*.onnx.json
+**/*.pt
+**/*.pth
+**/*.ckpt
+**/*.safetensors
+**/*.bin
+**/*.parquet
+**/*.wav
+**/*.mp3

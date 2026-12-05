@@ -5,6 +5,13 @@
 FROM python:3.11-slim
 
 ARG MMS=0
+ARG VERSION=dev
+LABEL org.opencontainers.image.title="semaje-tts" \
+      org.opencontainers.image.description="Open-source text-to-speech for semaje: Piper, custom voices, opt-in MMS-TTS" \
+      org.opencontainers.image.source="https://github.com/semajehq/semaje-tts" \
+      org.opencontainers.image.url="https://github.com/semajehq/semaje-tts" \
+      org.opencontainers.image.version="${VERSION}" \
+      dev.semaje.mms="${MMS}"
 RUN apt-get update && apt-get install -y --no-install-recommends ffmpeg \
   && rm -rf /var/lib/apt/lists/*
 
@@ -22,6 +29,7 @@ RUN useradd --system --uid 10001 semaje && mkdir -p /voices && chown semaje /voi
 USER semaje
 
 ENV TTS_PORT=8012 TTS_VOICE_DIR=/voices HF_HOME=/voices/hf PYTHONUNBUFFERED=1
+STOPSIGNAL SIGTERM
 VOLUME /voices
 EXPOSE 8012
 HEALTHCHECK --interval=15s --timeout=5s --start-period=30s --retries=5 \
